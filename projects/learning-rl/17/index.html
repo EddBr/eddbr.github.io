@@ -76,6 +76,7 @@
         <span class="spacer"></span>
         <button id="bTown" class="quiet">Reset to Town A</button>
       </div>
+      <p class="note" id="simNote"></p>
     </div>
   </section>
 
@@ -208,21 +209,32 @@
     if (drag.k === 0) { x = Math.max(0, Math.min(c2, x)); P[drag.i] = [x, c2 - x, 1 - c2]; }
     else { x = Math.max(c1, Math.min(1, x)); P[drag.i] = [c1, x - c1, 1 - x]; }
     P[drag.i] = P[drag.i].map((v) => Math.round(v * 100) / 100);
-    sim = null;
+    clearSim();
     draw2();
   }
   const end = () => { drag = null; };
   $('rows').addEventListener('pointerup', end);
   $('rows').addEventListener('pointercancel', end);
 
-  $('bSim').addEventListener('click', () => {
-    const counts = [0, 0, 0];
-    let s = Course.randInt(3);
-    for (let d = 0; d < 20000; d++) { s = Course.sample(P[s]); counts[s]++; }
-    sim = counts.map((c) => c / 20000);
-    draw2();
+  // One simulated chain, many days per frame, so the dashed lines settle onto the bars live.
+  const DAYS = 20000;
+  let simCounts = null, simS = 0, simDays = 0;
+  const simLive = Course.live($('bSim'), {
+    total: DAYS, seconds: 4,
+    reset() { simCounts = [0, 0, 0]; simS = Course.randInt(3); simDays = 0; },
+    tick() { simS = Course.sample(P[simS]); simCounts[simS]++; simDays++; },
+    draw() {
+      sim = simDays ? simCounts.map((c) => c / simDays) : null;
+      draw2();
+      if (!sim) { $('simNote').textContent = ''; return; }
+      const shares = sim.map((f, i) => `${W[i]} ${f.toFixed(3)}`).join(', ');
+      $('simNote').textContent = simDays < DAYS
+        ? `Day ${simDays}: ${shares}.`
+        : `After ${DAYS} days the shares are ${shares}. Compare the dashed lines with the bars: for a chain like Town A, the long-run share of days in each state is the stationary distribution.`;
+    },
   });
-  $('bTown').addEventListener('click', () => { P = TOWN.map((r) => r.slice()); sim = null; draw2(); });
+  const clearSim = () => { simLive.reset(); sim = null; $('simNote').textContent = ''; };
+  $('bTown').addEventListener('click', () => { P = TOWN.map((r) => r.slice()); clearSim(); draw2(); });
   buildRows();
   draw2();
 

@@ -98,6 +98,7 @@
         <div class="bars" id="hist"></div>
         <div class="axis" id="histAx"></div>
         <p class="note" style="text-align:center">Episode lengths (green ended at 🏁, red at 🕳️)</p>
+        <p class="note" id="manyNote"></p>
       </div>
     </div>
   </section>
@@ -257,23 +258,24 @@
   newEpisode();
 
   // ------------------------------------------------------------ many episodes
-  $('bMany').addEventListener('click', () => {
-    const pol = who === 'you' ? 'route' : who, g = gam();
-    let sumT = 0, sumG = 0, goal = 0;
-    const lens = [];
-    for (let e = 0; e < 1000; e++) {
-      let p = START.slice(), T = 0, Gs = 0, disc = 1;
-      while (!(key(...p) === GOAL || key(...p) === PIT) && T < 10000) {
-        const out = envStep(p, policy(pol, p));
-        Gs += disc * out.r; disc *= g; p = out.next; T++;
-      }
-      const atGoal = key(...p) === GOAL;
-      goal += atGoal; sumT += T; sumG += Gs; lens.push([T, atGoal]);
+  // One episode per tick, so the averages and the histogram fill in live.
+  const EPS = 1000;
+  let mPol = 'route', mG = 0.9, sumT = 0, sumG = 0, goal = 0, lens = [];
+  function tickMany() {
+    let p = START.slice(), T = 0, Gs = 0, disc = 1;
+    while (!(key(...p) === GOAL || key(...p) === PIT) && T < 10000) {
+      const out = envStep(p, policy(mPol, p));
+      Gs += disc * out.r; disc *= mG; p = out.next; T++;
     }
-    $('manyOut').hidden = false;
-    $('mT').textContent = (sumT / 1000).toFixed(1);
-    $('mG').textContent = (sumG / 1000).toFixed(2);
-    $('mEnd').textContent = `${(goal / 10).toFixed(0)}% / ${(100 - goal / 10).toFixed(0)}%`;
+    const atGoal = key(...p) === GOAL;
+    goal += atGoal; sumT += T; sumG += Gs; lens.push([T, atGoal]);
+  }
+  function drawMany() {
+    const n = lens.length;
+    if (!n) return;
+    $('mT').textContent = (sumT / n).toFixed(1);
+    $('mG').textContent = (sumG / n).toFixed(2);
+    $('mEnd').textContent = `${((100 * goal) / n).toFixed(0)}% / ${(100 - (100 * goal) / n).toFixed(0)}%`;
     // Histogram of lengths in 12 bins.
     const maxT = Math.max(...lens.map((l) => l[0])), bins = 12, w = Math.max(1, Math.ceil((maxT + 1) / bins));
     const gb = new Array(bins).fill(0), pb = new Array(bins).fill(0);
@@ -281,7 +283,17 @@
     const top = Math.max(...gb.map((x, i) => x + pb[i]));
     $('hist').innerHTML = gb.map((x, i) => `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:0"><div class="bar pitb" style="flex:none;height:${(100 * pb[i]) / top}%"></div><div class="bar" style="flex:none;border-radius:0;height:${(100 * x) / top}%"></div></div>`).join('');
     $('histAx').innerHTML = gb.map((_, i) => `<span>${i * w}</span>`).join('');
-    $('bMany').textContent = `Run 1000 episodes (${pol === 'route' ? 'route' : 'random'} policy)`;
+    $('manyNote').textContent = `${n < EPS ? `Episode ${n} of ${EPS}` : `${EPS} episodes`}, ${mPol} policy, γ = ${mG.toFixed(2)}.`;
+  }
+  Course.live($('bMany'), {
+    total: EPS, seconds: 4,
+    reset() {
+      mPol = who === 'you' ? 'route' : who; mG = gam();
+      sumT = 0; sumG = 0; goal = 0; lens = [];
+      $('manyOut').hidden = false;
+    },
+    tick: tickMany,
+    draw: drawMany,
   });
 
   // ------------------------------------------------------------ quiz

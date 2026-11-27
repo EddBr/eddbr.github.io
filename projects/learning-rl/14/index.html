@@ -73,7 +73,7 @@
       <h2>Ignoring the context costs clicks</h2>
       <p class="note">Two ε-greedy agents ($\varepsilon = 0.1$, sample averages), 300 runs of 2000 visitors each. One learns $Q(x, a)$. The other learns only $Q(a)$, as in Lessons 5 to 9.</p>
       <div class="row"><button id="bCompare">Run comparison</button></div>
-      <canvas class="chart" id="chart" hidden></canvas>
+      <canvas class="chart" id="chart"></canvas>
       <p class="note" id="cmpNote"></p>
     </div>
   </section>
@@ -193,46 +193,60 @@
 
   // ------------------------------------------------------------ comparison
   const RUNS = 300, STEPS = 2000;
-  function compare() {
-    const ctx = new Float64Array(STEPS), blind = new Float64Array(STEPS);
-    for (let run = 0; run < RUNS; run++) {
-      const sC = TYPES.map(() => [0, 0, 0]), nC = TYPES.map(() => [0, 0, 0]);
-      const sB = [0, 0, 0], nB = [0, 0, 0];
-      for (let t = 0; t < STEPS; t++) {
-        const v = Course.sample(SHARES);
-        // contextual
-        let a = Math.random() < 0.1 ? Course.randInt(3) : Course.argmax(nC[v].map((n, j) => (n ? sC[v][j] / n : 0)));
-        let r = Math.random() < P[v][a] ? 1 : 0;
-        sC[v][a] += r; nC[v][a]++;
-        ctx[t] += P[v][a] / RUNS;            // expected click rate of the choice: less noisy than the click
-        // context-blind
-        a = Math.random() < 0.1 ? Course.randInt(3) : Course.argmax(nB.map((n, j) => (n ? sB[j] / n : 0)));
-        r = Math.random() < P[v][a] ? 1 : 0;
-        sB[a] += r; nB[a]++;
-        blind[t] += P[v][a] / RUNS;
-      }
-    }
-    // Smooth with a 50-step moving average.
-    const smooth = (arr) => Array.from(arr, (_, i) => { const lo = Math.max(0, i - 49); let s = 0; for (let j = lo; j <= i; j++) s += arr[j]; return s / (i - lo + 1); });
-    return [smooth(ctx), smooth(blind)];
+  // Both agents serve every run's next visitor in lockstep, one visitor per tick.
+  let ctx = null, blind = null, sims = null, done = 0;
+  function resetCmp() {
+    ctx = new Float64Array(STEPS); blind = new Float64Array(STEPS);
+    sims = Array.from({ length: RUNS }, () => ({
+      sC: TYPES.map(() => [0, 0, 0]), nC: TYPES.map(() => [0, 0, 0]),
+      sB: [0, 0, 0], nB: [0, 0, 0],
+    }));
+    done = 0;
   }
-  const chart = Course.lineChart($('chart'), { xLabel: 'visitor', yLabel: 'click rate', yMin: 0, yMax: 0.5 });
-  $('bCompare').addEventListener('click', () => {
-    $('bCompare').disabled = true; $('bCompare').textContent = 'Running…';
-    setTimeout(() => {
-      const [c, b] = compare();
-      $('chart').hidden = false;
-      chart.draw([
-        { data: c, color: Course.colors.green, label: 'Q(x, a)' },
-        { data: b, color: Course.colors.grey, label: 'Q(a) only' },
-      ], { hlines: [
-        { y: ctxBest, label: `best per visitor ${ctxBest.toFixed(3)}`, color: Course.colors.green },
-        { y: blindBest, label: `best single ad ${blindBest.toFixed(3)}`, color: Course.colors.grey },
-      ] });
-      $('cmpNote').textContent = `The blind agent can at best find the console ad, the best single ad on average, even though it is the favourite of only the gamers. Both curves stay a little below their dashed lines because 10% of the time each agent explores.`;
-      $('bCompare').disabled = false; $('bCompare').textContent = 'Run again';
-    }, 30);
-  });
+  function tickCmp(t) {
+    for (let run = 0; run < RUNS; run++) {
+      const { sC, nC, sB, nB } = sims[run];
+      const v = Course.sample(SHARES);
+      // contextual
+      let a = Math.random() < 0.1 ? Course.randInt(3) : Course.argmax(nC[v].map((n, j) => (n ? sC[v][j] / n : 0)));
+      let r = Math.random() < P[v][a] ? 1 : 0;
+      sC[v][a] += r; nC[v][a]++;
+      ctx[t] += P[v][a] / RUNS;            // expected click rate of the choice: less noisy than the click
+      // context-blind
+      a = Math.random() < 0.1 ? Course.randInt(3) : Course.argmax(nB.map((n, j) => (n ? sB[j] / n : 0)));
+      r = Math.random() < P[v][a] ? 1 : 0;
+      sB[a] += r; nB[a]++;
+      blind[t] += P[v][a] / RUNS;
+    }
+    done = t + 1;
+  }
+  // Smooth with a 50-step moving average over the visitors so far.
+  const smooth = (arr) => {
+    const out = [];
+    let s = 0;
+    for (let i = 0; i < done; i++) { s += arr[i]; if (i >= 50) s -= arr[i - 50]; out.push([i + 1, s / Math.min(i + 1, 50)]); }
+    return out;
+  };
+  const chart = Course.lineChart($('chart'), { xLabel: 'visitor', yLabel: 'click rate', yMin: 0, yMax: 0.5, xMin: 0, xMax: STEPS });
+  const hlines = [
+    { y: ctxBest, label: `best per visitor ${ctxBest.toFixed(3)}`, color: Course.colors.green },
+    { y: blindBest, label: `best single ad ${blindBest.toFixed(3)}`, color: Course.colors.grey },
+  ];
+  chart.draw([], { hlines });
+  function drawCmp() {
+    if (!ctx) return;
+    const c = smooth(ctx), b = smooth(blind);
+    chart.draw([
+      { data: c, color: Course.colors.green, label: 'Q(x, a)' },
+      { data: b, color: Course.colors.grey, label: 'Q(a) only' },
+    ], { hlines });
+    if (done < STEPS) {
+      $('cmpNote').textContent = done ? `Visitor ${done}: Q(x, a) ${c[done - 1][1].toFixed(3)}, Q(a) only ${b[done - 1][1].toFixed(3)} clicks per visitor (last 50).` : '';
+      return;
+    }
+    $('cmpNote').textContent = `The blind agent can at best find the console ad, the best single ad on average, even though it is the favourite of only the gamers. Both curves stay a little below their dashed lines because 10% of the time each agent explores.`;
+  }
+  Course.live($('bCompare'), { total: STEPS, seconds: 5, reset: resetCmp, tick: tickCmp, draw: drawCmp });
 
   // ------------------------------------------------------------ quiz
   // Quiz world: two kinds of visitor, 50% each; two ads.

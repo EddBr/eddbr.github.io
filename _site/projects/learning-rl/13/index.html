@@ -91,7 +91,8 @@
       <h2>With and without the baseline</h2>
       <p class="note">% of steps choosing the best arm, 10-armed testbed with $q_*(a) \sim \mathcal{N}(4, 1)$, averaged over 200 bandits (S&amp;B Figure 2.5).</p>
       <div class="row"><button id="bCompare">Run comparison</button></div>
-      <canvas class="chart" id="chart" hidden></canvas>
+      <canvas class="chart" id="chart"></canvas>
+      <p class="note" id="cmpNote"></p>
     </div>
   </section>
 
@@ -219,14 +220,25 @@
     { alpha: 0.1, base: false, color: Course.colors.amber, label: 'α = 0.1, none' },
     { alpha: 0.4, base: false, color: Course.colors.red, label: 'α = 0.4, none' },
   ];
-  function optimalRate(cfg) {
-    const hits = new Float64Array(STEPS);
-    const h = new Float64Array(K), e = new Float64Array(K);
+  // All four configurations play the same bandits in lockstep, one step per tick.
+  let hits = null, sims = null, banks = null, done = 0;
+  const e = new Float64Array(K);
+  function resetCmp() {
+    hits = CONFIGS.map(() => new Float64Array(STEPS));
+    banks = []; sims = [];
     for (let run = 0; run < RUNS; run++) {
-      const qs = Array.from({ length: K }, () => 4 + Course.gauss()), best = qs.indexOf(Math.max(...qs));
-      h.fill(0);
-      let rb = 0;
-      for (let s = 1; s <= STEPS; s++) {
+      const qs = Array.from({ length: K }, () => 4 + Course.gauss());
+      banks.push({ qs, best: qs.indexOf(Math.max(...qs)) });
+      sims.push(CONFIGS.map(() => ({ h: new Float64Array(K), rb: 0 })));
+    }
+    done = 0;
+  }
+  function tickCmp(s0) {
+    const s = s0 + 1;
+    for (let run = 0; run < RUNS; run++) {
+      const { qs, best } = banks[run];
+      CONFIGS.forEach((cfg, i) => {
+        const sim = sims[run][i], h = sim.h;
         let m = -Infinity;
         for (let j = 0; j < K; j++) if (h[j] > m) m = h[j];
         let sum = 0;
@@ -234,24 +246,28 @@
         let u = Math.random() * sum, a = 0;
         for (; a < K - 1; a++) { u -= e[a]; if (u < 0) break; }
         const r = qs[a] + Course.gauss();
-        if (s === 1) rb = r;
-        const d = r - (cfg.base ? rb : 0);
+        if (s === 1) sim.rb = r;
+        const d = r - (cfg.base ? sim.rb : 0);
         for (let j = 0; j < K; j++) h[j] += cfg.alpha * d * ((j === a ? 1 : 0) - e[j] / sum);
-        rb += (r - rb) / s;
-        if (a === best) hits[s - 1]++;
-      }
+        sim.rb += (r - sim.rb) / s;
+        if (a === best) hits[i][s0]++;
+      });
     }
-    return Array.from(hits, (x) => (100 * x) / RUNS);
+    done = s;
   }
-  const chart = Course.lineChart($('chart'), { xLabel: 'step', yLabel: '% best arm', yMin: 0, yMax: 100 });
-  $('bCompare').addEventListener('click', () => {
-    $('bCompare').disabled = true; $('bCompare').textContent = 'Running…';
-    setTimeout(() => {
-      $('chart').hidden = false;
-      chart.draw(CONFIGS.map((c) => ({ data: optimalRate(c), color: c.color, label: c.label })));
-      $('bCompare').disabled = false; $('bCompare').textContent = 'Run again';
-    }, 30);
-  });
+  const chart = Course.lineChart($('chart'), { xLabel: 'step', yLabel: '% best arm', yMin: 0, yMax: 100, xMin: 0, xMax: STEPS });
+  chart.draw([]);
+  function drawCmp() {
+    if (!hits) return;
+    chart.draw(CONFIGS.map((c, i) => ({ data: Array.from(hits[i].subarray(0, done), (x, j) => [j + 1, (100 * x) / RUNS]), color: c.color, label: c.label })));
+    // average of the last 100 steps so far, so the readout is not just one noisy step
+    const recent = (i) => { const lo = Math.max(0, done - 100); let t = 0; for (let j = lo; j < done; j++) t += hits[i][j]; return done ? (100 * t) / (RUNS * (done - lo)) : 0; };
+    const now = CONFIGS.map((c, i) => `${c.label} ${recent(i).toFixed(0)}%`).join(', ');
+    $('cmpNote').textContent = done < STEPS
+      ? `Step ${done}: ${now} best arm (last 100 steps).`
+      : `Best arm over the last 100 steps: ${now}. The baseline lines sit far above the lines without one.`;
+  }
+  Course.live($('bCompare'), { total: STEPS, seconds: 5, reset: resetCmp, tick: tickCmp, draw: drawCmp });
 
   // ------------------------------------------------------------ quiz
   Course.quiz([

@@ -57,7 +57,7 @@
       <h2>Thompson vs UCB vs ε-greedy</h2>
       <p class="note">Regret (Lesson 10) on 200 bandits with 10 win-or-lose arms, each $\theta_a$ drawn uniformly from $[0, 1]$. UCB here uses the bonus $\sqrt{2 \ln t / N(a)}$, the standard choice for rewards in $[0, 1]$.</p>
       <div class="row"><button id="bRace">Run comparison</button></div>
-      <canvas class="chart" id="chart2" hidden></canvas>
+      <canvas class="chart" id="chart2"></canvas>
       <p class="note" id="raceNote"></p>
     </div>
   </section>
@@ -172,48 +172,56 @@
     { label: 'UCB', color: Course.colors.blue, kind: 'ucb' },
     { label: 'ε = 0.1', color: Course.colors.grey, kind: 'eps' },
   ];
-  function compare() {
-    const out = AGENTS.map(() => new Float64Array(STEPS));
+  // Every agent plays every bandit in lockstep, one step per tick, so the curves grow live.
+  let curves = null, sims = null, ths = null, done = 0;
+  function resetRace() {
+    curves = AGENTS.map(() => new Float64Array(STEPS));
+    ths = []; sims = [];
     for (let run = 0; run < RUNS; run++) {
-      const th = Array.from({ length: K }, Math.random), top = Math.max(...th);
+      const th = Array.from({ length: K }, Math.random);
+      ths.push({ th, top: Math.max(...th) });
+      sims.push(AGENTS.map(() => ({ s: new Float64Array(K), n: new Float64Array(K), reg: 0 })));   // successes, pulls
+    }
+    done = 0;
+  }
+  function tickRace(t0) {
+    const t = t0 + 1;
+    for (let run = 0; run < RUNS; run++) {
+      const { th, top } = ths[run];
       AGENTS.forEach((ag, i) => {
-        const s = new Float64Array(K), n = new Float64Array(K);   // successes, pulls
-        let reg = 0;
-        for (let t = 1; t <= STEPS; t++) {
-          let a = 0;
-          if (ag.kind === 'ts') {
-            let bestV = -1;
-            for (let j = 0; j < K; j++) { const v = Course.beta(1 + s[j], 1 + n[j] - s[j]); if (v > bestV) { bestV = v; a = j; } }
-          } else if (ag.kind === 'ucb') {
-            a = n.indexOf(0);
-            if (a < 0) {
-              let bestV = -Infinity;
-              const lt = Math.log(t);
-              for (let j = 0; j < K; j++) { const v = s[j] / n[j] + Math.sqrt((2 * lt) / n[j]); if (v > bestV) { bestV = v; a = j; } }
-            }
-          } else {
-            a = Math.random() < 0.1 ? Course.randInt(K) : Course.argmax(Array.from(s, (x, j) => (n[j] ? x / n[j] : 0)));
+        const sim = sims[run][i], { s, n } = sim;
+        let a = 0;
+        if (ag.kind === 'ts') {
+          let bestV = -1;
+          for (let j = 0; j < K; j++) { const v = Course.beta(1 + s[j], 1 + n[j] - s[j]); if (v > bestV) { bestV = v; a = j; } }
+        } else if (ag.kind === 'ucb') {
+          a = n.indexOf(0);
+          if (a < 0) {
+            let bestV = -Infinity;
+            const lt = Math.log(t);
+            for (let j = 0; j < K; j++) { const v = s[j] / n[j] + Math.sqrt((2 * lt) / n[j]); if (v > bestV) { bestV = v; a = j; } }
           }
-          if (Math.random() < th[a]) s[a]++;
-          n[a]++;
-          reg += top - th[a];
-          out[i][t - 1] += reg / RUNS;
+        } else {
+          a = Math.random() < 0.1 ? Course.randInt(K) : Course.argmax(Array.from(s, (x, j) => (n[j] ? x / n[j] : 0)));
         }
+        if (Math.random() < th[a]) s[a]++;
+        n[a]++;
+        sim.reg += top - th[a];
+        curves[i][t0] += sim.reg / RUNS;
       });
     }
-    return out;
+    done = t;
   }
-  const chart2 = Course.lineChart($('chart2'), { xLabel: 'step t', yLabel: 'regret', yMin: 0 });
-  $('bRace').addEventListener('click', () => {
-    $('bRace').disabled = true; $('bRace').textContent = 'Running…';
-    setTimeout(() => {
-      const c = compare();
-      $('chart2').hidden = false;
-      chart2.draw(AGENTS.map((ag, i) => ({ data: Array.from(c[i]), color: ag.color, label: ag.label })));
-      $('raceNote').textContent = `Regret after ${STEPS} steps: ${AGENTS.map((ag, i) => `${ag.label} ${c[i][STEPS - 1].toFixed(1)}`).join(', ')}. Thompson sampling is far ahead. This UCB bonus is cautious and keeps re-checking bad arms for a long time, so over short runs it can trail ε-greedy. In the long run its regret still grows like ln t while ε-greedy's grows linearly.`;
-      $('bRace').disabled = false; $('bRace').textContent = 'Run again';
-    }, 30);
-  });
+  const chart2 = Course.lineChart($('chart2'), { xLabel: 'step t', yLabel: 'regret', yMin: 0, xMin: 0, xMax: STEPS });
+  chart2.draw([]);
+  function drawRace() {
+    if (!curves) return;
+    chart2.draw(AGENTS.map((ag, i) => ({ data: Array.from(curves[i].subarray(0, done), (y, j) => [j + 1, y]), color: ag.color, label: ag.label })));
+    const now = AGENTS.map((ag, i) => `${ag.label} ${(done ? curves[i][done - 1] : 0).toFixed(1)}`).join(', ');
+    if (done < STEPS) { $('raceNote').textContent = `Step ${done}: ${now}. Lower is better.`; return; }
+    $('raceNote').textContent = `Regret after ${STEPS} steps: ${now}. Thompson sampling is far ahead. This UCB bonus is cautious and keeps re-checking bad arms for a long time, so over short runs it can trail ε-greedy. In the long run its regret still grows like ln t while ε-greedy's grows linearly.`;
+  }
+  Course.live($('bRace'), { total: STEPS, seconds: 5, reset: resetRace, tick: tickRace, draw: drawRace });
 
   // ------------------------------------------------------------ quiz
   Course.quiz([

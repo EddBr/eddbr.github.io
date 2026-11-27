@@ -196,12 +196,23 @@
     e.preventDefault(); act(m);
   });
 
-  $('bTry').addEventListener('click', () => {
-    const outs = dynamics(pos[0], pos[1], lastA, slip()), n = new Array(outs.length).fill(0);
-    for (let i = 0; i < 1000; i++) n[Course.sample(outs.map((x) => x.p))]++;
-    $('emp').innerHTML = `<thead><tr><th>lands in</th><th>count</th><th>share</th><th>$p(s', r \\mid s, a)$</th></tr></thead><tbody>` +
-      outs.map((o, i) => `<tr><td>${name(o.r, o.c)}</td><td>${n[i]}</td><td>${(n[i] / 1000).toFixed(3)}</td><td>${o.p.toFixed(2)}</td></tr>`).join('') + '</tbody>';
-    Course.renderMath($('emp'));
+  // The 1000 tries run a few per frame, so the counts climb towards p(s', r | s, a) live.
+  const TRIES = 1000;
+  let outs = null, n = null, tried = 0;
+  function drawTry() {
+    if (!outs) return;
+    $('emp').tBodies[0].innerHTML = outs.map((o, i) => `<tr><td>${name(o.r, o.c)}</td><td>${n[i]}</td><td>${tried ? (n[i] / tried).toFixed(3) : '–'}</td><td>${o.p.toFixed(2)}</td></tr>`).join('') +
+      `<tr><td colspan="4" class="muted" style="text-align:right">${tried} of ${TRIES} tries</td></tr>`;
+  }
+  Course.live($('bTry'), {
+    total: TRIES, seconds: 3,
+    reset() {
+      outs = dynamics(pos[0], pos[1], lastA, slip()); n = new Array(outs.length).fill(0); tried = 0;
+      $('emp').innerHTML = `<thead><tr><th>lands in</th><th>count</th><th>share</th><th>$p(s', r \\mid s, a)$</th></tr></thead><tbody></tbody>`;
+      Course.renderMath($('emp'));
+    },
+    tick() { n[Course.sample(outs.map((x) => x.p))]++; tried++; },
+    draw: drawTry,
   });
 
   showDyn(0, null);
