@@ -61,8 +61,8 @@
   </section>
 
   <section class="card">
-    <h2>Count your own regret</h2>
-    <p class="note">Four arms from the testbed of Lesson 5. You are the agent: pull them 20 times or more, trying to earn as much as you can. Earning more means lower regret. Then reveal the scorecard and see how close to zero you got. The ★ marks $a^\star$.</p>
+    <h2>Play first, then see your regret</h2>
+    <p class="note">Four arms from the testbed of Lesson 5. You are the agent. Click arms to pull them, at least 20 times, trying to earn as much total reward as you can. Each arm shows the <b>average reward it has paid you so far</b> and how many times you have pulled it. Your regret stays hidden while you play, because it depends on the true averages $q_*$, which you cannot see. When you are done, press <b>Show my regret</b>: it reveals each arm's true average, marks $a^\star$ with ★, and adds up what your choices cost compared with the oracle. Lower is better.</p>
     <div class="arms" id="arms"></div>
     <p class="status" id="status">Click an arm to pull it.</p>
     <div class="row">
@@ -74,7 +74,7 @@
       <div class="stack" id="stack"></div>
       <div class="tablewrap">
         <table class="data" id="board">
-          <thead><tr><th>arm</th><th>$q_*(a)$</th><th>gap $\Delta_a$</th><th>pulls $N(a)$</th><th>$\Delta_a N(a)$</th></tr></thead>
+          <thead><tr><th>arm</th><th>$q_*(a)$</th><th>gap $\Delta_a$</th><th>pulls $N(a)$</th><th>cost $\Delta_a N(a)$</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -146,9 +146,10 @@
     $('arms').innerHTML = NAMES.map((nm, a) => `
       <button class="arm${a === last ? ' last' : ''}" data-a="${a}">
         <span class="name">${nm}</span>
+        <span class="n">avg paid</span>
         <span class="q">${N[a] ? (sum[a] / N[a]).toFixed(2) : '–'}</span>
         <span class="n">${N[a]} pull${N[a] === 1 ? '' : 's'}</span>
-        <span class="truth">${shown ? `q* = ${B.q[a].toFixed(2)}` : ''}</span>
+        <span class="truth">${shown ? `true avg q* = ${B.q[a].toFixed(2)}${a === B.best ? ' ★' : ''}` : ''}</span>
       </button>`).join('');
     $('bShow').disabled = t < 20;
     $('bShow').textContent = t < 20 ? `Show my regret (${20 - t} more pulls)` : 'Show my regret';
@@ -160,7 +161,8 @@
     if (!b) return;
     const a = +b.dataset.a, r = B.pull(a);
     sum[a] += r; N[a]++; last = a;
-    $('status').textContent = `Arm ${NAMES[a]} paid ${r.toFixed(2)}.`;
+    const tot = sum.reduce((x, y) => x + y, 0), t = N.reduce((x, y) => x + y, 0);
+    $('status').textContent = `Arm ${NAMES[a]} paid ${r.toFixed(2)}. Total reward after ${t} pull${t === 1 ? '' : 's'}: ${tot.toFixed(2)}.`;
     drawArms();
   });
 
