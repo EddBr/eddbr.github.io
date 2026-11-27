@@ -44,6 +44,7 @@ Copy the `<head>`, the site `<header>`, and the hook elements exactly from `5/in
 | `Course.fmt(x, dp)` | number → string (integers stay integers) |
 | `Course.slider('#id', format, onInput)` | wire a range input to its `<output>`; returns a getter |
 | `Course.lineChart(canvas, {xLabel, yLabel, yMin, yMax, xMin, xMax})` | returns `{ draw(series, {hlines, vlines}) }`; series = `{data, color, label, dashed, width, dots}` |
+| `Course.live(button, {total, seconds, reset, tick, draw, done})` | animate a simulation and plot it as it runs; the button toggles Run/Pause/Resume/Run again |
 | `Course.grid(el, rows, cols, paint)` | gridworld; returns `{ update(), cell(r,c), onClick(fn) }` |
 | `Course.heat(v, max)` | value → green (+) / red (−) background |
 | `Course.bandit(k)` | 10-armed testbed: `{ q, best, pull(a) }` |
@@ -80,8 +81,13 @@ instructions for the interactive.
 - Reuse the course's worlds so lessons connect: the corridor (L1), coin & gem (L2, L4),
   restaurants (L3), the 10-armed testbed (L5–9), gridworlds (from L18), tic-tac-toe (L42).
   Mention earlier lessons by number ("Lesson 7's step size").
-- A "Run" button toggles to "Pause". Long simulations go inside `setTimeout(..., 30)` behind a
-  button that reads "Running…" while busy (see L8's comparison).
+- A "Run" button toggles to "Pause".
+- **Plot simulations live.** A comparison or long simulation that ends in a chart must draw the
+  chart as it runs, not compute everything and then show the result. Use `Course.live` (see
+  L10's race): structure the simulation so one `tick` advances every run/agent by one step (or
+  one episode), and `draw` re-plots what exists so far with a fixed x-axis (`xMin`/`xMax`).
+  Show a running readout ("Step 468: greedy 254, UCB 112") while it runs and the conclusion
+  text only when it finishes. Aim for 3–6 seconds per full run.
 - Where a classic textbook figure exists, reproduce it live and cite it ("S&B Figure 2.3").
 - Everything must work at 390px wide with no horizontal page scroll. Wide equations sit in
   `$$...$$` (they scroll inside themselves). Use `aligned` to break long derivations.

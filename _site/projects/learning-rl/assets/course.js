@@ -287,6 +287,8 @@
       let y0 = opts.yMin ?? Math.min(...ys), y1 = opts.yMax ?? Math.max(...ys);
       if (!isFinite(x0)) { x0 = 0; x1 = 1; }
       if (!isFinite(y0)) { y0 = 0; y1 = 1; }
+      if (!isFinite(x1)) x1 = x0 + 1;
+      if (!isFinite(y1)) y1 = y0 + 1;
       if (x1 === x0) x1 = x0 + 1;
       if (y1 === y0) { y0 -= 0.5; y1 += 0.5; }
       if (opts.yMin === undefined && opts.yMax === undefined) {
@@ -364,6 +366,45 @@
     return { draw };
   }
 
+  // ---------------------------------------------------------------- live runs
+  //
+  // const sim = Course.live(button, {
+  //   total: 1000,        // ticks in a full run (e.g. time steps of a comparison)
+  //   seconds: 4,         // roughly how long a full run takes on screen (or pass perFrame)
+  //   reset() {},         // start of a fresh run: clear arrays, draw empty axes
+  //   tick(i) {},         // advance the simulation one tick, i = 0..total-1
+  //   draw(i) {},         // redraw the chart/notes after each frame, i = ticks done so far
+  //   done() {},          // optional, after the last tick
+  // });
+  // Plots a long simulation as it runs instead of computing it all first. The button reads
+  // its own label, then "Pause" while running, "Resume" when paused, "Run again" when finished.
+  // sim.stop() pauses, sim.restart() starts a fresh run, sim.running() reports state.
+
+  function live(button, o) {
+    const label = button.textContent;
+    let i = 0, state = 'idle', raf = 0;
+    const perFrame = o.perFrame || Math.max(1, Math.ceil(o.total / (60 * (o.seconds || 4))));
+    function frame() {
+      const end = Math.min(o.total, i + perFrame);
+      for (; i < end; i++) o.tick(i);
+      o.draw(i);
+      if (i >= o.total) { state = 'done'; button.textContent = 'Run again'; o.done && o.done(); return; }
+      raf = requestAnimationFrame(frame);
+    }
+    function start() { state = 'running'; button.textContent = 'Pause'; raf = requestAnimationFrame(frame); }
+    function stop() {
+      if (state !== 'running') return;
+      cancelAnimationFrame(raf); state = 'paused'; button.textContent = 'Resume';
+    }
+    function restart() { cancelAnimationFrame(raf); i = 0; o.reset(); o.draw(0); start(); }
+    button.addEventListener('click', () => {
+      if (state === 'running') stop();
+      else if (state === 'paused') start();
+      else restart();
+    });
+    return { stop, restart, running: () => state === 'running', reset() { cancelAnimationFrame(raf); i = 0; state = 'idle'; button.textContent = label; } };
+  }
+
   // ---------------------------------------------------------------- gridworld
   //
   // const g = Course.grid(el, rows, cols, (r, c, cell) => { cell.textContent = ...; cell.style.background = ...; });
@@ -421,7 +462,7 @@
     lessons: LESSONS, units: UNITS, root: ROOT, live: LIVE,
     tex, fmt, renderMath, quiz, markDone, loadDone, renderProgress,
     rand, gauss, randInt, choice, shuffle, sample, argmax, beta, bandit,
-    colors, series, heat, lineChart, grid, slider,
+    colors, series, heat, lineChart, live, grid, slider,
   };
 
   const n = Number(document.body.dataset.lesson);
